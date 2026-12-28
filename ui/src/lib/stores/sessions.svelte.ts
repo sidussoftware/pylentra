@@ -240,7 +240,6 @@ export function dismissTransfer(paneId: string, transferId: number): void {
   if (p) delete p.transfers[transferId];
 }
 
-// The node that takes a pane's place when it is removed.
 // Closes the pane's session if it is live; the focus goes to the sibling's
 // first pane, and the last pane takes its tab along.
 export function closePane(paneId: string): void {

@@ -356,6 +356,37 @@ button[aria-disabled="true"],
   font-size: 16px;
 }
 
+/* Pieces of the forms and dialogs. In :where, so a component's own rule always wins. */
+:where(form .field, .hosts ~ .field) {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 8px;
+}
+
+:where(.check) {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+:where(.hint, .error) {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
+:where(.error) {
+  color: var(--danger);
+}
+
+:where(.dialog > .actions, .dialog > form > .actions) {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: var(--space-4);
+}
+
 /* The connection list of the import dialogs: <ul class="hosts"><li><label class="row">. */
 .hosts {
   margin: 0 0 12px;

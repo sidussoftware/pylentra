@@ -14,7 +14,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   },
 }));
 
-import { api, sessionOpen, sessionWrite } from "./api";
+import { api } from "./api";
 
 beforeEach(() => {
   invoke.mockReset();
@@ -23,7 +23,7 @@ beforeEach(() => {
 
 test("sessionWrite sends UTF-8 bytes as the raw body, the id as a header", async () => {
   invoke.mockResolvedValue(undefined);
-  await sessionWrite("s", "è");
+  await api.sessionWrite("s", "è");
   const [cmd, body, options] = invoke.mock.calls[0];
   expect([cmd, Array.from(body as Uint8Array), options]).toEqual([
     "session_write",
@@ -35,7 +35,7 @@ test("sessionWrite sends UTF-8 bytes as the raw body, the id as a header", async
 test("sessionWrite sends a Uint8Array as it is", async () => {
   invoke.mockResolvedValue(undefined);
   const bytes = new Uint8Array([1, 2]);
-  await sessionWrite("s", bytes);
+  await api.sessionWrite("s", bytes);
   expect(invoke).toHaveBeenCalledWith("session_write", bytes, {
     headers: { id: "s" },
   });
@@ -45,7 +45,7 @@ test("sessionOpen passes raw ArrayBuffer to onData as Uint8Array", async () => {
   invoke.mockResolvedValue("sid");
   const onData = vi.fn();
   const onEvent = vi.fn();
-  const id = await sessionOpen("c", 80, 24, onData, onEvent);
+  const id = await api.sessionOpen("c", 80, 24, onData, onEvent);
   expect(id).toBe("sid");
   const [data, events] = channels;
   expect(invoke).toHaveBeenCalledWith("session_open", {

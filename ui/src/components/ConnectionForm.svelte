@@ -6,7 +6,7 @@
   import { colorOf } from "../lib/appearance";
   import { errorMessage, t, type MessageKey } from "../lib/i18n";
   import { modal } from "../lib/modal";
-  import { byName } from "../lib/search";
+  import { byName, sorted } from "../lib/search";
   import { library, saveConnection } from "../lib/stores/library.svelte";
   import { isApiError, toast, toastError } from "../lib/stores/toasts.svelte";
   import {
@@ -68,7 +68,7 @@
   let saving = $state(false);
   let formEl: HTMLFormElement | undefined = $state();
 
-  const groups = $derived([...library.groups].sort(byName));
+  const groups = $derived(sorted(library.groups));
   const previewColor = $derived(
     colorOf({ color: color ?? undefined, group_id: groupId || null }, groups),
   );
@@ -474,36 +474,20 @@
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
   }
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    margin-bottom: 8px;
-  }
   .preview {
     margin-bottom: 8px;
   }
   .check {
-    display: flex;
-    gap: 6px;
-    align-items: center;
     margin-bottom: 8px;
-  }
-  .error {
-    margin: 0;
-    color: var(--danger);
-    font-size: 12px;
   }
   .hint {
     margin: 0 0 8px;
-    color: var(--fg-muted);
-    font-size: 12px;
   }
   .actions {
     display: flex;
     gap: 8px;
   }
   .actions.end {
-    justify-content: flex-end;
+    margin-top: 0;
   }
 </style>

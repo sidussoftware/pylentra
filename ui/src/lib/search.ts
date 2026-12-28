@@ -4,6 +4,8 @@ import type { Group } from "./bindings/Group";
 // Sort order of every list of names (connections, groups, snippets).
 export const byName = (a: { name: string }, b: { name: string }) =>
   a.name.localeCompare(b.name);
+export const sorted = <T extends { name: string }>(list: T[]): T[] =>
+  [...list].sort(byName);
 
 export const fold = (s: string) =>
   s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();

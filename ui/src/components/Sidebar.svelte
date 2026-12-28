@@ -6,10 +6,10 @@
   import type { TagColor } from "../lib/bindings/TagColor";
   import { colorOf } from "../lib/appearance";
   import { t } from "../lib/i18n";
-  import { menuItems, menuKeydown } from "../lib/menu";
+  import { isMenuKey, menuItems, menuKeydown } from "../lib/menu";
   import { modal } from "../lib/modal";
   import { getPref, setPref } from "../lib/prefs";
-  import { byName, matches } from "../lib/search";
+  import { matches, sorted } from "../lib/search";
   import { fromOtherModal, shortcutFor } from "../lib/shortcuts";
   import { needsNewer } from "../lib/validate";
   import {
@@ -118,9 +118,9 @@
       matches(c, query, library.groups),
     );
     const of = (pred: (c: Connection) => boolean) =>
-      visible.filter(pred).sort(byName);
+      sorted(visible.filter(pred));
     const all = [
-      ...[...library.groups].sort(byName).map((g) => ({
+      ...sorted(library.groups).map((g) => ({
         id: g.id,
         title: g.name,
         conns: of((c) => c.group_id === g.id),
@@ -183,7 +183,7 @@
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       moveFocus(row, e.key === "ArrowDown" ? 1 : -1);
-    } else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+    } else if (isMenuKey(e)) {
       e.preventDefault();
       const r = row.getBoundingClientRect();
       openMenu({ conn }, row, r.left + 24, r.bottom);
@@ -260,7 +260,7 @@
   }
 
   function onheaderkeydown(e: KeyboardEvent, group: Group) {
-    if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+    if (isMenuKey(e)) {
       e.preventDefault();
       const el = e.currentTarget as HTMLElement;
       const r = el.getBoundingClientRect();
@@ -363,7 +363,7 @@
         <Icon name="chevron" />
       </button>
       <div class="slim-list">
-        {#each [...library.connections].sort(byName) as conn (conn.id)}
+        {#each sorted(library.connections) as conn (conn.id)}
           {@const newer = needsNewer(conn)
             ? ` (${t("compat.needsNewer")})`
             : ""}
@@ -446,7 +446,7 @@
         <Pill pressed={view === "all"} onclick={() => (filter = "all")}>
           {t("sidebar.all")}
         </Pill>
-        {#each [...library.groups].sort(byName) as g (g.id)}
+        {#each sorted(library.groups) as g (g.id)}
           <Pill
             color={g.color ?? null}
             pressed={view === g.id}
@@ -654,7 +654,7 @@
           {t("menu.delete")}
         </button>
       {:else}
-        {#each [...library.groups].sort(byName) as g (g.id)}
+        {#each sorted(library.groups) as g (g.id)}
           <button type="button" role="menuitem" onclick={() => moveTo(c, g.id)}>
             {g.name}
           </button>
@@ -895,15 +895,7 @@
     justify-content: center;
   }
   .field {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
     margin-bottom: 12px;
-  }
-  .error {
-    margin: 0;
-    color: var(--danger);
-    font-size: 12px;
   }
   .list {
     flex: 1;
@@ -1000,9 +992,6 @@
     max-width: min(440px, calc(100vw - 32px));
   }
   .actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
     margin-top: 20px;
   }
 </style>

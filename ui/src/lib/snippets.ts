@@ -1,5 +1,5 @@
 import type { Snippet } from "./bindings/Snippet";
-import { byName, fold } from "./search";
+import { fold, sorted } from "./search";
 
 export const firstLine = (text: string): string =>
   text
@@ -17,27 +17,31 @@ export const needsConfirm = (
   bracketed: boolean,
 ): boolean => !run && !bracketed && /[\r\n]/.test(body(text));
 
+// By name or text, sorted.
+export function findSnippets(list: Snippet[], query: string): Snippet[] {
+  const q = fold(query.trim());
+  return sorted(
+    list.filter((s) => fold(s.name).includes(q) || fold(s.text).includes(q)),
+  );
+}
+
+// A snippet whose connection is gone stays reachable as a global one.
+export const isGlobal = (s: Snippet, known: Set<string>): boolean =>
+  !s.connection_id || !known.has(s.connection_id);
+
 export function groupSnippets(
   list: Snippet[],
   query: string,
   connectionId: string | null,
   known: Set<string>,
 ): { own: Snippet[]; global: Snippet[] } {
-  const q = fold(query.trim());
-  const hit = (s: Snippet) =>
-    fold(s.name).includes(q) || fold(s.text).includes(q);
-  const sorted = (xs: Snippet[]) => xs.sort(byName);
-  const found = list.filter(hit);
+  const found = findSnippets(list, query);
   return {
-    own: sorted(
+    own:
       connectionId === null
         ? []
         : found.filter((s) => s.connection_id === connectionId),
-    ),
-    // A snippet whose connection is gone stays reachable as a global one.
-    global: sorted(
-      found.filter((s) => !s.connection_id || !known.has(s.connection_id)),
-    ),
+    global: found.filter((s) => isGlobal(s, known)),
   };
 }
 

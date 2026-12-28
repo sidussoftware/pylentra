@@ -24,11 +24,6 @@
 {/if}
 
 <style>
-  .hint {
-    margin: 0;
-    color: var(--fg-muted);
-    font-size: 12px;
-  }
   .actions {
     display: flex;
     gap: var(--space-3);

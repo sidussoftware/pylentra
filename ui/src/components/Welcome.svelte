@@ -66,7 +66,7 @@
   }
   .hint {
     margin: 0 0 var(--space-4);
-    color: var(--fg-muted);
+    font-size: inherit;
   }
   .quick {
     display: flex;

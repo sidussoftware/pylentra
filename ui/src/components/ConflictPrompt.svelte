@@ -53,9 +53,4 @@
   .name {
     overflow-wrap: anywhere;
   }
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
 </style>

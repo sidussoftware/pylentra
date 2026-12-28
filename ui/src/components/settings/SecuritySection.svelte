@@ -128,9 +128,4 @@
   code {
     overflow-wrap: anywhere;
   }
-  .hint {
-    margin: 0;
-    color: var(--fg-muted);
-    font-size: 12px;
-  }
 </style>

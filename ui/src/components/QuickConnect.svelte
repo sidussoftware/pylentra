@@ -163,8 +163,6 @@
   }
   .error {
     margin: var(--space-1) 0 0;
-    color: var(--danger);
-    font-size: 12px;
   }
   ul {
     position: absolute;

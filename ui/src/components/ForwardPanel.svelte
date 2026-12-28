@@ -358,15 +358,7 @@
     font-size: 12px;
   }
   .field {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
     margin-bottom: 6px;
-  }
-  .error {
-    margin: 0;
-    color: var(--danger);
-    font-size: 12px;
   }
   .actions {
     display: flex;
