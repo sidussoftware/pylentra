@@ -5,19 +5,18 @@ use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
-use pylentra_core::known_hosts::KnownHosts;
-use pylentra_core::model::{AuthMethod, Connection, ForwardRule};
-use pylentra_core::secrets::{MemorySecretStore, SecretKind, SecretStore};
-use pylentra_core::ssh::events::{ForwardState, SessionEvent, Stage};
+use pylentra_core::model::{Connection, ForwardRule};
+use pylentra_core::secrets::MemorySecretStore;
+use pylentra_core::ssh::events::{ForwardState, SessionEvent};
 use pylentra_core::ssh::{SessionId, SessionManager, SessionOptions};
-use support::{CollectSink, ForwardQuirk, TestServer, TestServerConfig, spawn_tcp_echo};
+use support::{
+    CollectSink, ForwardQuirk, PW, T, TestServer, TestServerConfig, is_ready, spawn_tcp_echo,
+    with_password,
+};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use uuid::Uuid;
-
-const T: Duration = Duration::from_secs(5);
-const PW: &str = "pw";
 
 struct Env {
     _dir: TempDir,
@@ -31,52 +30,28 @@ async fn env() -> Env {
 }
 
 async fn env_with(forward_quirk: ForwardQuirk, opts: SessionOptions) -> Env {
-    let dir = TempDir::new().unwrap();
-    let known_hosts = Arc::new(KnownHosts::new(dir.path().join("known_hosts"), None));
-    let secrets = Arc::new(MemorySecretStore::default());
-    let mgr = SessionManager::new(secrets.clone(), known_hosts.clone(), opts);
+    let base = support::Env::new(opts);
     let server = TestServer::start(TestServerConfig {
         password: Some(PW.into()),
         forward_quirk,
         ..Default::default()
     })
     .await;
-    known_hosts
-        .learn("127.0.0.1", server.addr.port(), &server.host_key)
-        .unwrap();
+    base.trust(&server);
     Env {
-        _dir: dir,
-        secrets,
-        mgr,
+        _dir: base.dir,
+        secrets: base.secrets,
+        mgr: base.mgr,
         server,
     }
 }
 
 fn conn(env: &Env, forwards: Vec<ForwardRule>) -> Connection {
-    let id = Uuid::new_v4();
-    env.secrets
-        .set(id, SecretKind::Password, &PW.to_string().into())
-        .unwrap();
-    Connection {
-        id,
-        name: "fwd".into(),
-        group_id: None,
-        host: "127.0.0.1".into(),
-        port: env.server.addr.port(),
-        username: "u".into(),
-        auth: AuthMethod::Password { save: false },
-        jump_via: None,
+    let c = Connection {
         forwards,
-        color: None,
-        icon: None,
-        notes: None,
-    }
-}
-
-fn is_ready(e: &SessionEvent) -> bool {
-    *e == SessionEvent::Status {
-        stage: Stage::Ready,
-    }
+        ..support::conn(env.server.addr.port())
+    };
+    with_password(&env.secrets, c, PW)
 }
 
 async fn open_ready(env: &Env, forwards: Vec<ForwardRule>) -> (SessionId, Arc<CollectSink>) {

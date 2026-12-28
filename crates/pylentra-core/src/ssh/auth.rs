@@ -262,7 +262,7 @@ impl Secrets<'_, '_> {
         };
         match self.ctx.ask(kind).await {
             // One-time codes and the like: never saved.
-            PromptAnswer::KeyboardInteractive { responses, .. } => Ok(responses),
+            PromptAnswer::KeyboardInteractive { responses } => Ok(responses),
             _ => Err(CoreError::Cancelled),
         }
     }

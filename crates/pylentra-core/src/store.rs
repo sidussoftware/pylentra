@@ -94,6 +94,24 @@ pub fn atomic_write(path: &Path, contents: &str) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// Writes `new` with what only `raw` has, and only then makes both the live ones.
+/// `what` names the data in an error.
+pub(crate) fn save_merged<T: Serialize>(
+    path: &Path,
+    what: &str,
+    new: T,
+    live: &mut T,
+    raw: &mut toml::Table,
+) -> Result<(), CoreError> {
+    let invalid = |e: toml::ser::Error| CoreError::invalid(what, e.to_string());
+    let table = merged(&new, live, raw).map_err(invalid)?;
+    let text = toml::to_string_pretty(&table).map_err(invalid)?;
+    atomic_write(path, &text)?;
+    *live = new;
+    *raw = table;
+    Ok(())
+}
+
 /// Moves an unreadable file to `<name>.corrupt-<unix_secs>` (never onto an
 /// existing file) and returns the new path.
 pub(crate) fn quarantine(path: &Path) -> Result<PathBuf, CoreError> {
@@ -205,13 +223,13 @@ impl ConnectionStore {
     fn commit(&mut self, mut candidate: Library) -> Result<(), CoreError> {
         self.writable()?;
         candidate.version = CONNECTIONS_VERSION;
-        let invalid = |e: toml::ser::Error| CoreError::invalid("library", e.to_string());
-        let raw = merged(&candidate, &self.library, &self.raw).map_err(invalid)?;
-        let text = toml::to_string_pretty(&raw).map_err(invalid)?;
-        atomic_write(&self.path, &text)?;
-        self.library = candidate;
-        self.raw = raw;
-        Ok(())
+        save_merged(
+            &self.path,
+            "library",
+            candidate,
+            &mut self.library,
+            &mut self.raw,
+        )
     }
 
     /// Every check `upsert_connection` makes, without writing anything.
@@ -497,13 +515,7 @@ impl SettingsStore {
 
     pub fn save(&mut self, s: Settings) -> Result<(), CoreError> {
         s.validate()?;
-        let invalid = |e: toml::ser::Error| CoreError::invalid("settings", e.to_string());
-        let raw = merged(&s, &self.settings, &self.raw).map_err(invalid)?;
-        let text = toml::to_string_pretty(&raw).map_err(invalid)?;
-        atomic_write(&self.path, &text)?;
-        self.settings = s;
-        self.raw = raw;
-        Ok(())
+        save_merged(&self.path, "settings", s, &mut self.settings, &mut self.raw)
     }
 }
 

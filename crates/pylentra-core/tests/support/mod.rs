@@ -20,7 +20,10 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
+mod env;
 mod sftp;
+#[allow(unused_imports)]
+pub use env::*;
 pub use sftp::Hostile;
 
 /// How the server misbehaves for `tcpip-forward`.

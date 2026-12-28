@@ -7,14 +7,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use pylentra_core::known_hosts::KnownHosts;
 use pylentra_core::model::{AuthMethod, Connection, ForwardRule};
-use pylentra_core::secrets::{MemorySecretStore, SecretKind, SecretStore};
 use pylentra_core::ssh::events::{
     ConflictChoice, ForwardState, PromptAnswer, SessionEvent, Stage, TransferState,
 };
-use pylentra_core::ssh::{SessionId, SessionManager, SessionOptions};
-use support::{CollectSink, spawn_tcp_echo};
+use pylentra_core::ssh::{SessionId, SessionOptions};
+use support::{CollectSink, Env, conn, spawn_tcp_echo, with_password};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -23,46 +21,22 @@ use uuid::Uuid;
 /// Generous: sshd start-up and PAM are slower than the in-process server.
 const T: Duration = Duration::from_secs(30);
 
-struct Env {
-    _dir: TempDir,
-    secrets: Arc<MemorySecretStore>,
-    mgr: SessionManager,
-}
-
 fn env() -> Option<Env> {
     if std::env::var("PYLENTRA_COMPAT").as_deref() != Ok("1") {
         return None;
     }
-    let dir = TempDir::new().unwrap();
-    let known_hosts = Arc::new(KnownHosts::new(dir.path().join("known_hosts"), None));
-    let secrets = Arc::new(MemorySecretStore::default());
-    let mgr = SessionManager::new(secrets.clone(), known_hosts, SessionOptions::default());
-    Some(Env {
-        _dir: dir,
-        secrets,
-        mgr,
-    })
+    Some(Env::new(SessionOptions::default()))
 }
 
 fn hop(env: &Env, host: &str, port: u16, auth: AuthMethod) -> Connection {
     let c = Connection {
-        id: Uuid::new_v4(),
         name: host.into(),
-        group_id: None,
         host: host.into(),
-        port,
         username: "tester".into(),
         auth,
-        jump_via: None,
-        forwards: vec![],
-        color: None,
-        icon: None,
-        notes: None,
+        ..conn(port)
     };
-    env.secrets
-        .set(c.id, SecretKind::Password, &"tester".to_string().into())
-        .unwrap();
-    c
+    with_password(&env.secrets, c, "tester")
 }
 
 fn password() -> AuthMethod {

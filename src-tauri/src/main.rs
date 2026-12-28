@@ -6,9 +6,9 @@ mod sink;
 mod state;
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use pylentra_core::secrets::KeyringStore;
+use pylentra_core::ssh::CLOSE_TIMEOUT;
 use pylentra_core::ssh::sftp::FilesDropped;
 use tauri::webview::PageLoadEvent;
 use tauri::{DragDropEvent, Emitter, Manager, RunEvent, WindowEvent};
@@ -16,8 +16,6 @@ use tauri_plugin_log::{RotationStrategy, Target, TargetKind};
 use tauri_plugin_window_state::StateFlags;
 
 use crate::state::AppState;
-
-const EXIT_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 
 fn main() {
     let app = tauri::Builder::default()
@@ -72,7 +70,7 @@ fn main() {
                 let app = webview.app_handle().clone();
                 tauri::async_runtime::spawn(async move {
                     if let Some(state) = app.try_state::<AppState>() {
-                        state.sessions.close_all(EXIT_CLOSE_TIMEOUT).await;
+                        state.sessions.close_all(CLOSE_TIMEOUT).await;
                     }
                 });
             }
@@ -140,7 +138,7 @@ fn main() {
         if let RunEvent::ExitRequested { .. } = event
             && let Some(state) = app.try_state::<AppState>()
         {
-            tauri::async_runtime::block_on(state.sessions.close_all(EXIT_CLOSE_TIMEOUT));
+            tauri::async_runtime::block_on(state.sessions.close_all(CLOSE_TIMEOUT));
         }
     });
 }

@@ -7,20 +7,16 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use pylentra_core::error::CoreError;
-use pylentra_core::known_hosts::KnownHosts;
-use pylentra_core::model::{AuthMethod, Connection};
-use pylentra_core::secrets::{MemorySecretStore, SecretKind, SecretStore};
+use pylentra_core::model::Connection;
+use pylentra_core::secrets::MemorySecretStore;
 use pylentra_core::ssh::events::{
     ConflictChoice, PromptAnswer, SessionEvent, SkipReason, Skipped, Stage, TransferState,
 };
 use pylentra_core::ssh::sftp::{Direction, EntryKind, Listing};
 use pylentra_core::ssh::{CLOSE_TIMEOUT, SessionId, SessionManager, SessionOptions};
-use support::{CollectSink, Hostile, TestServer, TestServerConfig};
+use support::{CollectSink, Hostile, PW, T, TestServer, TestServerConfig, with_password};
 use tempfile::TempDir;
-use uuid::Uuid;
 
-const T: Duration = Duration::from_secs(5);
-const PW: &str = "pw";
 /// What a close or cancel may take: the session's own deadline, plus room for a loaded machine.
 const BUDGET: Duration = CLOSE_TIMEOUT.saturating_add(Duration::from_secs(1));
 
@@ -33,14 +29,7 @@ struct Env {
 
 /// `trusted: false` leaves the host key unknown, so the session waits at its prompt.
 async fn env(sftp_root: Option<&Path>, sftp_hostile: Hostile, trusted: bool) -> Env {
-    let dir = TempDir::new().unwrap();
-    let known_hosts = Arc::new(KnownHosts::new(dir.path().join("known_hosts"), None));
-    let secrets = Arc::new(MemorySecretStore::default());
-    let mgr = SessionManager::new(
-        secrets.clone(),
-        known_hosts.clone(),
-        SessionOptions::default(),
-    );
+    let base = support::Env::new(SessionOptions::default());
     let server = TestServer::start(TestServerConfig {
         password: Some(PW.into()),
         sftp_root: sftp_root.map(Path::to_path_buf),
@@ -49,37 +38,19 @@ async fn env(sftp_root: Option<&Path>, sftp_hostile: Hostile, trusted: bool) -> 
     })
     .await;
     if trusted {
-        known_hosts
-            .learn("127.0.0.1", server.addr.port(), &server.host_key)
-            .unwrap();
+        base.trust(&server);
     }
     Env {
-        _dir: dir,
-        secrets,
-        mgr,
+        _dir: base.dir,
+        secrets: base.secrets,
+        mgr: base.mgr,
         server,
     }
 }
 
 fn conn(env: &Env) -> Connection {
-    let id = Uuid::new_v4();
-    env.secrets
-        .set(id, SecretKind::Password, &PW.to_string().into())
-        .unwrap();
-    Connection {
-        id,
-        name: "sftp".into(),
-        group_id: None,
-        host: "127.0.0.1".into(),
-        port: env.server.addr.port(),
-        username: "u".into(),
-        auth: AuthMethod::Password { save: false },
-        jump_via: None,
-        forwards: vec![],
-        color: None,
-        icon: None,
-        notes: None,
-    }
+    let c = support::conn(env.server.addr.port());
+    with_password(&env.secrets, c, PW)
 }
 
 async fn open_ready(env: &Env) -> SessionId {

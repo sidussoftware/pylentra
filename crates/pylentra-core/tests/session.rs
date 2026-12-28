@@ -7,84 +7,26 @@ use std::time::{Duration, Instant};
 
 use pylentra_core::error::CoreError;
 use pylentra_core::known_hosts::{HostKeyStatus, KnownHosts, fingerprint};
-use pylentra_core::model::{AuthMethod, Connection};
+use pylentra_core::model::Connection;
 use pylentra_core::secrets::{MemorySecretStore, SecretKind, SecretStore};
 use pylentra_core::ssh::events::{CloseReason, PromptAnswer, PromptKind, SessionEvent, Stage};
 use pylentra_core::ssh::{MAX_UNACKED, SessionId, SessionManager, SessionOptions, SessionSink};
 use russh::keys::{Algorithm, PrivateKey};
-use support::{CollectSink, TestServer, TestServerConfig};
+use support::{
+    CollectSink, Env, PW, T, TestServer, TestServerConfig, closed, closed_error, conn, is_ready,
+    pw_server, with_password,
+};
 use tempfile::TempDir;
 use tokio::net::TcpListener;
-use uuid::Uuid;
-
-const T: Duration = Duration::from_secs(5);
-const PW: &str = "pw";
-
-struct Env {
-    _dir: TempDir,
-    known_hosts: Arc<KnownHosts>,
-    secrets: Arc<MemorySecretStore>,
-    mgr: SessionManager,
-}
-
-fn env_with(opts: SessionOptions) -> Env {
-    let dir = TempDir::new().unwrap();
-    let known_hosts = Arc::new(KnownHosts::new(dir.path().join("known_hosts"), None));
-    let secrets = Arc::new(MemorySecretStore::default());
-    let mgr = SessionManager::new(secrets.clone(), known_hosts.clone(), opts);
-    Env {
-        _dir: dir,
-        known_hosts,
-        secrets,
-        mgr,
-    }
-}
 
 fn env() -> Env {
-    env_with(SessionOptions::default())
-}
-
-fn conn(host: &str, port: u16) -> Connection {
-    Connection {
-        id: Uuid::new_v4(),
-        name: "test".into(),
-        group_id: None,
-        host: host.into(),
-        port,
-        username: "u".into(),
-        auth: AuthMethod::Password { save: false },
-        jump_via: None,
-        forwards: vec![],
-        color: None,
-        icon: None,
-        notes: None,
-    }
-}
-
-async fn pw_server() -> TestServer {
-    TestServer::start(TestServerConfig {
-        password: Some(PW.into()),
-        ..Default::default()
-    })
-    .await
+    Env::new(SessionOptions::default())
 }
 
 /// Server trusted in `env` and a connection whose password is stored.
 fn trusted_conn(env: &Env, server: &TestServer) -> Connection {
-    let c = conn("127.0.0.1", server.addr.port());
-    env.known_hosts
-        .learn("127.0.0.1", server.addr.port(), &server.host_key)
-        .unwrap();
-    env.secrets
-        .set(c.id, SecretKind::Password, &PW.to_string().into())
-        .unwrap();
-    c
-}
-
-fn is_ready(e: &SessionEvent) -> bool {
-    *e == SessionEvent::Status {
-        stage: Stage::Ready,
-    }
+    env.trust(server);
+    with_password(&env.secrets, conn(server.addr.port()), PW)
 }
 
 async fn open_ready(env: &Env, server: &TestServer) -> (SessionId, Arc<CollectSink>) {
@@ -94,23 +36,6 @@ async fn open_ready(env: &Env, server: &TestServer) -> (SessionId, Arc<CollectSi
         .open(vec![trusted_conn(env, server)], 80, 24, sink.clone());
     sink.wait_event(is_ready, T).await;
     (id, sink)
-}
-
-async fn closed(sink: &CollectSink) -> CloseReason {
-    match sink
-        .wait_event(|e| matches!(e, SessionEvent::Closed { .. }), T)
-        .await
-    {
-        SessionEvent::Closed { reason } => reason,
-        _ => unreachable!(),
-    }
-}
-
-async fn closed_code(sink: &CollectSink) -> String {
-    match closed(sink).await {
-        CloseReason::Error { error } => error.code,
-        other => panic!("expected an error, got {other:?}"),
-    }
 }
 
 fn closed_count(sink: &CollectSink) -> usize {
@@ -164,7 +89,7 @@ async fn password_session_reaches_ready_and_echoes() {
 async fn unknown_host_prompts_then_learns() {
     let server = pw_server().await;
     let env = env();
-    let c = conn("127.0.0.1", server.addr.port());
+    let c = conn(server.addr.port());
     env.secrets
         .set(c.id, SecretKind::Password, &PW.to_string().into())
         .unwrap();
@@ -203,11 +128,11 @@ async fn unknown_host_prompts_then_learns() {
 #[tokio::test]
 async fn host_key_prompt_does_not_count_toward_connect_timeout() {
     let server = pw_server().await;
-    let env = env_with(SessionOptions {
+    let env = Env::new(SessionOptions {
         connect_timeout: Duration::from_millis(300),
         ..Default::default()
     });
-    let c = conn("127.0.0.1", server.addr.port());
+    let c = conn(server.addr.port());
     env.secrets
         .set(c.id, SecretKind::Password, &PW.to_string().into())
         .unwrap();
@@ -226,7 +151,10 @@ async fn host_key_prompt_does_not_count_toward_connect_timeout() {
 async fn host_is_lowercased_for_known_hosts() {
     let server = pw_server().await;
     let env = env();
-    let c = conn("LOCALHOST", server.addr.port());
+    let c = Connection {
+        host: "LOCALHOST".into(),
+        ..conn(server.addr.port())
+    };
     env.known_hosts
         .learn("localhost", server.addr.port(), &server.host_key)
         .unwrap();
@@ -247,18 +175,15 @@ async fn rejected_host_key_closes() {
     let server = pw_server().await;
     let env = env();
     let sink = Arc::new(CollectSink::default());
-    let id = env.mgr.open(
-        vec![conn("127.0.0.1", server.addr.port())],
-        80,
-        24,
-        sink.clone(),
-    );
+    let id = env
+        .mgr
+        .open(vec![conn(server.addr.port())], 80, 24, sink.clone());
     sink.wait_event(|e| matches!(e, SessionEvent::HostKeyPrompt { .. }), T)
         .await;
     env.mgr
         .answer(id, PromptAnswer::HostKey { accept: false })
         .unwrap();
-    assert_eq!(closed_code(&sink).await, "hostkey.rejected");
+    assert_eq!(closed_error(&sink).await.code, "hostkey.rejected");
     assert_eq!(
         env.known_hosts
             .check("127.0.0.1", server.addr.port(), &server.host_key)
@@ -276,12 +201,8 @@ async fn mismatch_closes_without_prompt() {
         .learn("127.0.0.1", server.addr.port(), other.public_key())
         .unwrap();
     let sink = Arc::new(CollectSink::default());
-    env.mgr.open(
-        vec![conn("127.0.0.1", server.addr.port())],
-        80,
-        24,
-        sink.clone(),
-    );
+    env.mgr
+        .open(vec![conn(server.addr.port())], 80, 24, sink.clone());
 
     let ev = sink
         .wait_event(|e| matches!(e, SessionEvent::HostKeyMismatch { .. }), T)
@@ -291,7 +212,7 @@ async fn mismatch_closes_without_prompt() {
     };
     assert_eq!(expected, fingerprint(other.public_key()));
     assert_eq!(got, fingerprint(&server.host_key));
-    assert_eq!(closed_code(&sink).await, "hostkey.mismatch");
+    assert_eq!(closed_error(&sink).await.code, "hostkey.mismatch");
     assert!(!has_event(&sink, |e| matches!(
         e,
         SessionEvent::HostKeyPrompt { .. }
@@ -315,12 +236,7 @@ async fn revoked_key_closes_without_prompt() {
         SessionOptions::default(),
     );
     let sink = Arc::new(CollectSink::default());
-    mgr.open(
-        vec![conn("127.0.0.1", server.addr.port())],
-        80,
-        24,
-        sink.clone(),
-    );
+    mgr.open(vec![conn(server.addr.port())], 80, 24, sink.clone());
 
     let ev = sink
         .wait_event(|e| matches!(e, SessionEvent::HostKeyRevoked { .. }), T)
@@ -332,7 +248,7 @@ async fn revoked_key_closes_without_prompt() {
         unreachable!()
     };
     assert_eq!(fp, fingerprint(&server.host_key));
-    assert_eq!(closed_code(&sink).await, "hostkey.revoked");
+    assert_eq!(closed_error(&sink).await.code, "hostkey.revoked");
     assert!(!has_event(&sink, |e| matches!(
         e,
         SessionEvent::HostKeyPrompt { .. }
@@ -346,7 +262,7 @@ fn ecdsa() -> PrivateKey {
 
 /// Connects to `server` with a stored password; true once Ready, false on a host-key event.
 async fn connects_silently(env: &Env, server: &TestServer) -> bool {
-    let c = conn("127.0.0.1", server.addr.port());
+    let c = conn(server.addr.port());
     env.secrets
         .set(c.id, SecretKind::Password, &PW.to_string().into())
         .unwrap();
@@ -404,7 +320,7 @@ async fn key_of_an_unknown_type_is_a_mismatch_when_others_are_known() {
     env.known_hosts
         .learn("127.0.0.1", server.addr.port(), known.public_key())
         .unwrap();
-    let c = conn("127.0.0.1", server.addr.port());
+    let c = conn(server.addr.port());
     let sink = Arc::new(CollectSink::default());
     env.mgr.open(vec![c], 80, 24, sink.clone());
     let ev = sink
@@ -422,7 +338,7 @@ async fn key_of_an_unknown_type_is_a_mismatch_when_others_are_known() {
     assert!(type_changed);
     assert_eq!(expected, fingerprint(known.public_key()));
     assert_eq!(got, fingerprint(&server.host_key));
-    assert_eq!(closed_code(&sink).await, "hostkey.mismatch");
+    assert_eq!(closed_error(&sink).await.code, "hostkey.mismatch");
     assert!(!has_event(&sink, |e| matches!(
         e,
         SessionEvent::HostKeyPrompt { .. }
@@ -433,7 +349,7 @@ async fn key_of_an_unknown_type_is_a_mismatch_when_others_are_known() {
 async fn missing_password_prompts() {
     let server = pw_server().await;
     let env = env();
-    let c = conn("127.0.0.1", server.addr.port());
+    let c = conn(server.addr.port());
     env.known_hosts
         .learn("127.0.0.1", server.addr.port(), &server.host_key)
         .unwrap();
@@ -537,12 +453,9 @@ async fn close_while_prompting_emits_user_closed_once() {
     let server = pw_server().await;
     let env = env();
     let sink = Arc::new(CollectSink::default());
-    let id = env.mgr.open(
-        vec![conn("127.0.0.1", server.addr.port())],
-        80,
-        24,
-        sink.clone(),
-    );
+    let id = env
+        .mgr
+        .open(vec![conn(server.addr.port())], 80, 24, sink.clone());
     sink.wait_event(|e| matches!(e, SessionEvent::HostKeyPrompt { .. }), T)
         .await;
     env.mgr.close(id).await.unwrap();
@@ -562,14 +475,13 @@ async fn connect_timeout() {
             held.push(tcp);
         }
     });
-    let env = env_with(SessionOptions {
+    let env = Env::new(SessionOptions {
         connect_timeout: Duration::from_millis(300),
         ..Default::default()
     });
     let sink = Arc::new(CollectSink::default());
-    env.mgr
-        .open(vec![conn("127.0.0.1", port)], 80, 24, sink.clone());
-    assert_eq!(closed_code(&sink).await, "network.timeout");
+    env.mgr.open(vec![conn(port)], 80, 24, sink.clone());
+    assert_eq!(closed_error(&sink).await.code, "network.timeout");
 }
 
 #[tokio::test]
@@ -580,9 +492,8 @@ async fn refused() {
     };
     let env = env();
     let sink = Arc::new(CollectSink::default());
-    env.mgr
-        .open(vec![conn("127.0.0.1", port)], 80, 24, sink.clone());
-    assert_eq!(closed_code(&sink).await, "network.refused");
+    env.mgr.open(vec![conn(port)], 80, 24, sink.clone());
+    assert_eq!(closed_error(&sink).await.code, "network.refused");
 }
 
 #[tokio::test]
@@ -590,7 +501,7 @@ async fn empty_chain_closes_with_error() {
     let env = env();
     let sink = Arc::new(CollectSink::default());
     env.mgr.open(vec![], 80, 24, sink.clone());
-    assert_eq!(closed_code(&sink).await, "config.invalid");
+    assert_eq!(closed_error(&sink).await.code, "config.invalid");
     assert_eq!(closed_count(&sink), 1);
 }
 

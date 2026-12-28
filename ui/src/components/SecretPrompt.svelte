@@ -64,7 +64,7 @@
     e.preventDefault();
     onanswer(
       kind.type === "KeyboardInteractive"
-        ? { type: "KeyboardInteractive", responses: values, save }
+        ? { type: "KeyboardInteractive", responses: values }
         : { type: "Secret", value: values[0], save },
     );
   }
@@ -119,15 +119,7 @@
 
 <style>
   .field {
-    display: flex;
-    flex-direction: column;
     gap: 4px;
-    margin-bottom: 8px;
-  }
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 6px;
   }
   .muted {
     color: var(--fg-muted);
