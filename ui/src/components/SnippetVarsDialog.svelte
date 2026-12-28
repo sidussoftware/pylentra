@@ -57,16 +57,4 @@
   .dialog {
     width: min(440px, calc(100vw - 32px));
   }
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    margin-bottom: 8px;
-  }
-  .actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-    margin-top: var(--space-4);
-  }
 </style>

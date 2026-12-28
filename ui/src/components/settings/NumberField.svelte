@@ -67,15 +67,4 @@
     flex-direction: column;
     gap: var(--space-1);
   }
-  .error,
-  .hint {
-    margin: 0;
-    font-size: 12px;
-  }
-  .error {
-    color: var(--danger);
-  }
-  .hint {
-    color: var(--fg-muted);
-  }
 </style>

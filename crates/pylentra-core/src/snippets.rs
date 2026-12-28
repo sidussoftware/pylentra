@@ -1,6 +1,5 @@
 use crate::error::CoreError;
-use crate::keep::merged;
-use crate::store::{LoadOutcome, atomic_write, load_versioned};
+use crate::store::{LoadOutcome, load_versioned, save_merged};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -116,13 +115,7 @@ impl SnippetStore {
             version: SNIPPETS_VERSION,
             snippets: candidate,
         };
-        let invalid = |e: toml::ser::Error| CoreError::invalid("snippets", e.to_string());
-        let raw = merged(&file, &self.file, &self.raw).map_err(invalid)?;
-        let text = toml::to_string_pretty(&raw).map_err(invalid)?;
-        atomic_write(&self.path, &text)?;
-        self.file = file;
-        self.raw = raw;
-        Ok(())
+        save_merged(&self.path, "snippets", file, &mut self.file, &mut self.raw)
     }
 
     pub fn upsert(&mut self, s: Snippet) -> Result<(), CoreError> {

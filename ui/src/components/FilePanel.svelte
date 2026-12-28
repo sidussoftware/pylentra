@@ -191,13 +191,15 @@
     return u ? `${n.toFixed(1)} ${UNITS[u]}` : `${n} B`;
   }
 
+  // One formatter for every row: making one costs far more than using it.
+  const format = $derived(
+    new Intl.DateTimeFormat(current.lang, {
+      dateStyle: "short",
+      timeStyle: "short",
+    }),
+  );
   const date = (s: number | null) =>
-    s === null
-      ? ""
-      : new Date(s * 1000).toLocaleString(current.lang, {
-          dateStyle: "short",
-          timeStyle: "short",
-        });
+    s === null ? "" : format.format(s * 1000);
 </script>
 
 <section

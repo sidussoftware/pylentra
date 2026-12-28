@@ -5,8 +5,8 @@
   import { library, isSnippetsReadOnly } from "../../lib/stores/library.svelte";
   import { deleteSnippet, snippets } from "../../lib/stores/snippets.svelte";
   import { toastError } from "../../lib/stores/toasts.svelte";
-  import { byName, fold } from "../../lib/search";
-  import { firstLine } from "../../lib/snippets";
+  import { sorted } from "../../lib/search";
+  import { findSnippets, firstLine, isGlobal } from "../../lib/snippets";
   import SnippetForm from "../SnippetForm.svelte";
   import Avatar from "../ui/Avatar.svelte";
   import ConfirmDialog from "../ui/ConfirmDialog.svelte";
@@ -21,13 +21,9 @@
 
   const readOnly = $derived(isSnippetsReadOnly());
 
-  // "Global" first, then one group per connection that has snippets. A
-  // snippet whose connection is gone stays reachable under "Global".
+  // "Global" first, then one group per connection that has snippets.
   const groups = $derived.by(() => {
-    const q = fold(query.trim());
-    const found = snippets.list
-      .filter((s) => fold(s.name).includes(q) || fold(s.text).includes(q))
-      .sort(byName);
+    const found = findSnippets(snippets.list, query);
     const known = new Set(library.connections.map((c) => c.id));
     const own = (id: string) => found.filter((s) => s.connection_id === id);
     return [
@@ -35,11 +31,9 @@
         id: "",
         title: t("snippet.global"),
         conn: undefined,
-        items: found.filter(
-          (s) => !s.connection_id || !known.has(s.connection_id),
-        ),
+        items: found.filter((s) => isGlobal(s, known)),
       },
-      ...[...library.connections].sort(byName).map((c) => ({
+      ...sorted(library.connections).map((c) => ({
         id: c.id,
         title: c.name,
         conn: c,
@@ -148,11 +142,6 @@
   }
   .search {
     flex: 1;
-  }
-  .hint {
-    margin: 0;
-    color: var(--fg-muted);
-    font-size: 12px;
   }
   section h4 {
     display: flex;

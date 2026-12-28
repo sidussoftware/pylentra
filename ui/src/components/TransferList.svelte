@@ -135,6 +135,7 @@
   }
   .error {
     color: var(--danger);
+    font-size: inherit;
   }
   progress {
     width: 100%;

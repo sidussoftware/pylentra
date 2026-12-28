@@ -2,112 +2,42 @@
 mod support;
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use pylentra_core::known_hosts::KnownHosts;
-use pylentra_core::model::{AuthMethod, Connection};
+use pylentra_core::model::Connection;
 use pylentra_core::secrets::{MemorySecretStore, SecretKind, SecretStore};
-use pylentra_core::ssh::events::{CloseReason, PromptAnswer, SessionEvent, Stage};
+use pylentra_core::ssh::events::{PromptAnswer, SessionEvent};
 use pylentra_core::ssh::{SessionManager, SessionOptions};
-use support::{CollectSink, TestServer, TestServerConfig};
+use support::{
+    CollectSink, Env, PW, T, TestServer, TestServerConfig, accepted, closed_error, conn, is_ready,
+    pw_server, with_password,
+};
 use tempfile::TempDir;
-use uuid::Uuid;
-
-const T: Duration = Duration::from_secs(5);
-const PW: &str = "pw";
-
-struct Env {
-    _dir: TempDir,
-    known_hosts: Arc<KnownHosts>,
-    secrets: Arc<MemorySecretStore>,
-    mgr: SessionManager,
-}
 
 fn env() -> Env {
-    let dir = TempDir::new().unwrap();
-    let known_hosts = Arc::new(KnownHosts::new(dir.path().join("known_hosts"), None));
-    let secrets = Arc::new(MemorySecretStore::default());
-    let mgr = SessionManager::new(
-        secrets.clone(),
-        known_hosts.clone(),
-        SessionOptions::default(),
-    );
-    Env {
-        _dir: dir,
-        known_hosts,
-        secrets,
-        mgr,
-    }
+    Env::new(SessionOptions::default())
 }
 
-async fn pw_server(single_password_try: bool) -> TestServer {
+/// A wrong password withdraws the method there.
+async fn single_try_server() -> TestServer {
     TestServer::start(TestServerConfig {
         password: Some(PW.into()),
-        single_password_try,
+        single_password_try: true,
         ..Default::default()
     })
     .await
 }
 
-fn conn(port: u16) -> Connection {
-    Connection {
-        id: Uuid::new_v4(),
-        name: "hop".into(),
-        group_id: None,
-        host: "127.0.0.1".into(),
-        port,
-        username: "u".into(),
-        auth: AuthMethod::Password { save: false },
-        jump_via: None,
-        forwards: vec![],
-        color: None,
-        icon: None,
-        notes: None,
-    }
-}
-
 /// A hop whose host key is not trusted yet, with `password` stored.
 fn hop(env: &Env, port: u16, password: &str) -> Connection {
-    let c = conn(port);
-    env.secrets
-        .set(c.id, SecretKind::Password, &password.to_string().into())
-        .unwrap();
-    c
-}
-
-fn trust(env: &Env, server: &TestServer) {
-    env.known_hosts
-        .learn("127.0.0.1", server.addr.port(), &server.host_key)
-        .unwrap();
-}
-
-fn is_ready(e: &SessionEvent) -> bool {
-    *e == SessionEvent::Status {
-        stage: Stage::Ready,
-    }
-}
-
-async fn closed_error(sink: &CollectSink) -> pylentra_core::error::ApiError {
-    match sink
-        .wait_event(|e| matches!(e, SessionEvent::Closed { .. }), T)
-        .await
-    {
-        SessionEvent::Closed {
-            reason: CloseReason::Error { error },
-        } => error,
-        other => panic!("expected an error, got {other:?}"),
-    }
-}
-
-fn accepted(server: &TestServer) -> Vec<String> {
-    server.accepted_auth.lock().unwrap().clone()
+    with_password(&env.secrets, conn(port), password)
 }
 
 #[tokio::test]
 async fn two_hop_session_reaches_target() {
-    let (env, a, b) = (env(), pw_server(false).await, pw_server(false).await);
-    trust(&env, &a);
-    trust(&env, &b);
+    let (env, a, b) = (env(), pw_server().await, pw_server().await);
+    env.trust(&a);
+    env.trust(&b);
     let chain = vec![hop(&env, a.addr.port(), PW), hop(&env, b.addr.port(), PW)];
     let sink = Arc::new(CollectSink::default());
     let id = env.mgr.open(chain, 80, 24, sink.clone());
@@ -126,8 +56,8 @@ async fn two_hop_session_reaches_target() {
 
 #[tokio::test]
 async fn each_hop_host_key_is_checked() {
-    let (env, a, b) = (env(), pw_server(false).await, pw_server(false).await);
-    trust(&env, &a);
+    let (env, a, b) = (env(), pw_server().await, pw_server().await);
+    env.trust(&a);
     let chain = vec![hop(&env, a.addr.port(), PW), hop(&env, b.addr.port(), PW)];
     let sink = Arc::new(CollectSink::default());
     let id = env.mgr.open(chain, 80, 24, sink.clone());
@@ -166,7 +96,7 @@ async fn each_hop_host_key_is_checked() {
 
 #[tokio::test]
 async fn revoked_key_on_a_jump_hop_closes_without_prompt() {
-    let (a, b) = (pw_server(false).await, pw_server(false).await);
+    let (a, b) = (pw_server().await, pw_server().await);
     let dir = TempDir::new().unwrap();
     let ssh = dir.path().join("openssh_known_hosts");
     std::fs::write(
@@ -214,9 +144,9 @@ async fn revoked_key_on_a_jump_hop_closes_without_prompt() {
 /// fails at once and the client never prompts.
 #[tokio::test]
 async fn bastion_auth_failure_reported() {
-    let (env, a, b) = (env(), pw_server(true).await, pw_server(false).await);
-    trust(&env, &a);
-    trust(&env, &b);
+    let (env, a, b) = (env(), single_try_server().await, pw_server().await);
+    env.trust(&a);
+    env.trust(&b);
     let chain = vec![
         hop(&env, a.addr.port(), "wrong"),
         hop(&env, b.addr.port(), PW),
@@ -238,8 +168,8 @@ async fn bastion_auth_failure_reported() {
 
 #[tokio::test]
 async fn unreachable_target_via_bastion() {
-    let (env, a) = (env(), pw_server(false).await);
-    trust(&env, &a);
+    let (env, a) = (env(), pw_server().await);
+    env.trust(&a);
     let closed_port = {
         let l = tokio::net::TcpListener::bind(("127.0.0.1", 0))
             .await
@@ -262,9 +192,9 @@ async fn unreachable_target_via_bastion() {
 
 #[tokio::test]
 async fn secret_prompt_names_the_current_hop() {
-    let (env, a, b) = (env(), pw_server(false).await, pw_server(false).await);
-    trust(&env, &a);
-    trust(&env, &b);
+    let (env, a, b) = (env(), pw_server().await, pw_server().await);
+    env.trust(&a);
+    env.trust(&b);
     // The target has no stored password.
     let chain = vec![hop(&env, a.addr.port(), PW), conn(b.addr.port())];
     let sink = Arc::new(CollectSink::default());

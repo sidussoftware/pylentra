@@ -1,3 +1,7 @@
+/** The keys that open a context menu, as a right click does. */
+export const isMenuKey = (e: KeyboardEvent): boolean =>
+  e.key === "ContextMenu" || (e.shiftKey && e.key === "F10");
+
 /** Enabled items of a menu, in order: the only ones the keyboard reaches. */
 export const menuItems = (menu: HTMLElement) => [
   ...menu.querySelectorAll<HTMLElement>("button:not(:disabled)"),

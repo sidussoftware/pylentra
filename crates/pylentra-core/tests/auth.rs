@@ -5,57 +5,26 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use pylentra_core::error::ApiError;
-use pylentra_core::known_hosts::KnownHosts;
 use pylentra_core::model::{AuthMethod, Connection};
-use pylentra_core::secrets::{FailingSecretStore, MemorySecretStore, SecretKind, SecretStore};
-use pylentra_core::ssh::events::{
-    CloseReason, KbdPrompt, PromptAnswer, PromptKind, SessionEvent, Stage,
-};
-use pylentra_core::ssh::{SessionId, SessionManager, SessionOptions};
+use pylentra_core::secrets::{FailingSecretStore, SecretKind, SecretStore};
+use pylentra_core::ssh::events::{CloseReason, KbdPrompt, PromptAnswer, PromptKind, SessionEvent};
+use pylentra_core::ssh::{SessionId, SessionOptions};
 use russh::keys::ssh_key::{Cipher, Kdf, LineEnding};
 use russh::keys::{Algorithm, PrivateKey};
 use secrecy::ExposeSecret;
-use support::{CollectSink, TestServer, TestServerConfig};
+use support::{
+    CollectSink, Env, PW, T, TestServer, TestServerConfig, accepted, closed, closed_error,
+    is_ready, pw_server,
+};
 use tempfile::TempDir;
 use uuid::Uuid;
 
-const T: Duration = Duration::from_secs(5);
-const PW: &str = "pw";
 const PASSPHRASE: &str = "correct horse";
 
-struct Env {
-    dir: TempDir,
-    known_hosts: Arc<KnownHosts>,
-    secrets: Arc<MemorySecretStore>,
-    mgr: SessionManager,
-}
-
 impl Env {
-    fn new(opts: SessionOptions) -> Self {
-        Self::with_store(opts, None)
-    }
-
-    /// `store` replaces the in-memory store the manager would otherwise use.
-    fn with_store(opts: SessionOptions, store: Option<Arc<dyn SecretStore>>) -> Self {
-        let dir = TempDir::new().unwrap();
-        let known_hosts = Arc::new(KnownHosts::new(dir.path().join("known_hosts"), None));
-        let secrets = Arc::new(MemorySecretStore::default());
-        let store = store.unwrap_or_else(|| secrets.clone());
-        let mgr = SessionManager::new(store, known_hosts.clone(), opts);
-        Env {
-            dir,
-            known_hosts,
-            secrets,
-            mgr,
-        }
-    }
-
     /// Opens `c` against `server`, whose host key is trusted first.
     fn open(&self, server: &TestServer, c: Connection) -> (SessionId, Arc<CollectSink>) {
-        self.known_hosts
-            .learn("127.0.0.1", server.addr.port(), &server.host_key)
-            .unwrap();
+        self.trust(server);
         let sink = Arc::new(CollectSink::default());
         let id = self.mgr.open(vec![c], 80, 24, sink.clone());
         (id, sink)
@@ -107,18 +76,8 @@ fn env() -> Env {
 
 fn conn(server: &TestServer, auth: AuthMethod) -> Connection {
     Connection {
-        id: Uuid::new_v4(),
-        name: "test".into(),
-        group_id: None,
-        host: "127.0.0.1".into(),
-        port: server.addr.port(),
-        username: "u".into(),
         auth,
-        jump_via: None,
-        forwards: vec![],
-        color: None,
-        icon: None,
-        notes: None,
+        ..support::conn(server.addr.port())
     }
 }
 
@@ -153,14 +112,6 @@ async fn sha1_rsa_server(key: &PrivateKey) -> TestServer {
     .await
 }
 
-async fn pw_server() -> TestServer {
-    TestServer::start(TestServerConfig {
-        password: Some(PW.into()),
-        ..Default::default()
-    })
-    .await
-}
-
 async fn key_server(key: &PrivateKey) -> TestServer {
     TestServer::start(TestServerConfig {
         authorized_key: Some(key.public_key().clone()),
@@ -174,12 +125,6 @@ fn secret(value: &str, save: bool) -> PromptAnswer {
     PromptAnswer::Secret {
         value: value.into(),
         save,
-    }
-}
-
-fn is_ready(e: &SessionEvent) -> bool {
-    *e == SessionEvent::Status {
-        stage: Stage::Ready,
     }
 }
 
@@ -226,27 +171,6 @@ async fn nth_prompt(sink: &CollectSink, n: usize) -> PromptKind {
         Ok(k) => k,
         Err(_) => panic!("no prompt #{n}; events: {:?}", sink.events.lock().unwrap()),
     }
-}
-
-async fn closed(sink: &CollectSink) -> CloseReason {
-    match sink
-        .wait_event(|e| matches!(e, SessionEvent::Closed { .. }), T)
-        .await
-    {
-        SessionEvent::Closed { reason } => reason,
-        _ => unreachable!(),
-    }
-}
-
-async fn closed_error(sink: &CollectSink) -> ApiError {
-    match closed(sink).await {
-        CloseReason::Error { error } => error,
-        other => panic!("expected an error, got {other:?}"),
-    }
-}
-
-fn accepted(server: &TestServer) -> Vec<String> {
-    server.accepted_auth.lock().unwrap().clone()
 }
 
 #[tokio::test]
@@ -373,7 +297,6 @@ async fn keyboard_interactive_custom_prompt_asks_user() {
             id,
             PromptAnswer::KeyboardInteractive {
                 responses: vec!["123456".into()],
-                save: false,
             },
         )
         .unwrap();
@@ -431,7 +354,6 @@ async fn keyboard_interactive_password_then_otp_saves_password() {
             id,
             PromptAnswer::KeyboardInteractive {
                 responses: vec!["123456".into()],
-                save: false,
             },
         )
         .unwrap();
@@ -642,7 +564,7 @@ where
     let dir = TempDir::new().unwrap();
     let sock = dir.path().join("agent.sock");
     let listener = UnixListener::bind(&sock).unwrap();
-    let incoming = futures::stream::unfold(listener, |l| async move {
+    let incoming = futures_util::stream::unfold(listener, |l| async move {
         let next = l.accept().await.map(|(s, _)| s);
         Some((next, l))
     });

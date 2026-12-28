@@ -28,7 +28,7 @@ pub(crate) fn merged<T: Serialize>(
 }
 
 /// `ours`, with `raw` wherever it did not change from `base` and with what only `raw` has.
-pub(crate) fn keep_unknown(ours: Value, base: &Value, raw: &Value) -> Value {
+fn keep_unknown(ours: Value, base: &Value, raw: &Value) -> Value {
     if &ours == base {
         return raw.clone();
     }

@@ -131,17 +131,9 @@ fn bind_address(bind: Option<&str>) -> Option<&str> {
     }
 }
 
-fn dynamic(args: &[String], notes: &mut Vec<ImportNote>) -> Option<ForwardRule> {
-    let rule = match args {
-        [listen] => host_port(listen).and_then(|(bind, bind_port)| {
-            bind_address(bind).map(|bind_host| ForwardRule::Dynamic {
-                bind_host: bind_host.into(),
-                bind_port,
-                auto_start: false,
-            })
-        }),
-        _ => None,
-    };
+/// The rule of a `*Forward` line (`key` in lowercase), or a note when it is not one.
+fn forward(key: &str, args: &[String], notes: &mut Vec<ImportNote>) -> Option<ForwardRule> {
+    let rule = parse_forward(key, args, notes);
     if rule.is_none() {
         notes.push(ImportNote::InvalidForward {
             value: args.join(" "),
@@ -150,42 +142,38 @@ fn dynamic(args: &[String], notes: &mut Vec<ImportNote>) -> Option<ForwardRule> 
     rule
 }
 
-fn forward(key: &str, args: &[String], notes: &mut Vec<ImportNote>) -> Option<ForwardRule> {
-    let parsed = match args {
-        [listen, dest] => host_port(listen).zip(host_port(dest)),
-        _ => None,
-    };
-    let rule = match parsed {
-        Some(((bind, bind_port), (Some(dest_host), dest_port))) if !dest_host.is_empty() => {
-            let dest_host = dest_host.to_string();
-            if key == "remoteforward" {
-                if bind.is_some() {
-                    notes.push(ImportNote::RemoteBindIgnored);
-                }
-                Some(ForwardRule::Remote {
-                    bind_port,
-                    dest_host,
-                    dest_port,
-                    auto_start: false,
-                })
-            } else {
-                bind_address(bind).map(|bind_host| ForwardRule::Local {
-                    bind_host: bind_host.into(),
-                    bind_port,
-                    dest_host,
-                    dest_port,
-                    auto_start: false,
-                })
-            }
-        }
-        _ => None,
-    };
-    if rule.is_none() {
-        notes.push(ImportNote::InvalidForward {
-            value: args.join(" "),
+fn parse_forward(key: &str, args: &[String], notes: &mut Vec<ImportNote>) -> Option<ForwardRule> {
+    if key == "dynamicforward" {
+        let [listen] = args else { return None };
+        let (bind, bind_port) = host_port(listen)?;
+        return Some(ForwardRule::Dynamic {
+            bind_host: bind_address(bind)?.into(),
+            bind_port,
+            auto_start: false,
         });
     }
-    rule
+    let [listen, dest] = args else { return None };
+    let (bind, bind_port) = host_port(listen)?;
+    let (dest_host, dest_port) = host_port(dest)?;
+    let dest_host = dest_host.filter(|h| !h.is_empty())?.to_string();
+    if key == "remoteforward" {
+        if bind.is_some() {
+            notes.push(ImportNote::RemoteBindIgnored);
+        }
+        return Some(ForwardRule::Remote {
+            bind_port,
+            dest_host,
+            dest_port,
+            auto_start: false,
+        });
+    }
+    Some(ForwardRule::Local {
+        bind_host: bind_address(bind)?.into(),
+        bind_port,
+        dest_host,
+        dest_port,
+        auto_start: false,
+    })
 }
 
 /// Characters that make a `ProxyJump` hop a `user@host:port` or URI, not a host alias.
@@ -488,10 +476,7 @@ pub fn parse(text: &str, saved: &[Connection]) -> ScanResult {
             };
             let forwards = forwards
                 .into_iter()
-                .filter_map(|(key, args)| match key {
-                    "dynamicforward" => dynamic(args, &mut notes),
-                    _ => forward(key, args, &mut notes),
-                })
+                .filter_map(|(key, args)| forward(key, args, &mut notes))
                 .collect();
             if first
                 .get("proxycommand")

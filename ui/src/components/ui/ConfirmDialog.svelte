@@ -51,9 +51,6 @@
     overflow-wrap: anywhere;
   }
   .actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
     margin-top: 20px;
   }
 </style>

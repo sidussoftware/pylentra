@@ -73,15 +73,4 @@
     grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
     gap: var(--space-4);
   }
-  .error,
-  .hint {
-    margin: 0;
-    font-size: 12px;
-  }
-  .error {
-    color: var(--danger);
-  }
-  .hint {
-    color: var(--fg-muted);
-  }
 </style>

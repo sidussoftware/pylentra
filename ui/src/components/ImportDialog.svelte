@@ -13,7 +13,7 @@
     toggle,
   } from "../lib/importSelection";
   import { modal } from "../lib/modal";
-  import { byName } from "../lib/search";
+  import { sorted } from "../lib/search";
   import {
     isReadOnly,
     library,
@@ -41,7 +41,7 @@
   );
   const userMissing = $derived(needsUser && !user.trim());
   const count = $derived(selected.size);
-  const groups = $derived([...library.groups].sort(byName));
+  const groups = $derived(sorted(library.groups));
   const readOnly = $derived(isReadOnly());
 
   const noteText = (n: ImportNote) => {
@@ -238,12 +238,9 @@
   }
   .note,
   .hint {
+    margin: 2px 0 0;
     color: var(--fg-muted);
     font-size: 12px;
-  }
-  .note,
-  .hint {
-    margin: 2px 0 0;
   }
   .note {
     padding-left: 60px;
@@ -254,16 +251,7 @@
   .note.error {
     color: var(--danger);
   }
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    margin-bottom: 8px;
-  }
   .actions {
-    display: flex;
-    gap: 8px;
-    justify-content: flex-end;
     margin-top: 12px;
   }
 </style>

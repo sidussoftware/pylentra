@@ -78,11 +78,9 @@ impl PromptBroker {
         self.lock().remove(&id);
     }
 
-    pub fn len(&self) -> usize {
+    /// Prompts waiting for an answer, for `SessionManager::pending_prompts`.
+    #[cfg(feature = "test-util")]
+    fn pending(&self) -> usize {
         self.lock().len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.lock().is_empty()
     }
 }

@@ -158,12 +158,9 @@
   }
   .note,
   .hint {
+    margin: 2px 0 0;
     color: var(--fg-muted);
     font-size: 12px;
-  }
-  .note,
-  .hint {
-    margin: 2px 0 0;
   }
   .path {
     overflow-wrap: anywhere;
@@ -175,9 +172,6 @@
     color: var(--danger);
   }
   .actions {
-    display: flex;
-    gap: 8px;
-    justify-content: flex-end;
     margin-top: 12px;
   }
 </style>

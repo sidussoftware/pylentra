@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "../lib/bindings/Snippet";
   import { errorMessage, t } from "../lib/i18n";
-  import { byName } from "../lib/search";
+  import { sorted } from "../lib/search";
   import { modal } from "../lib/modal";
   import { library } from "../lib/stores/library.svelte";
   import { settings } from "../lib/stores/settings.svelte";
@@ -43,7 +43,7 @@
   let formEl: HTMLFormElement | undefined = $state();
   const uid = $props.id();
 
-  const connections = $derived([...library.connections].sort(byName));
+  const connections = $derived(sorted(library.connections));
   const eid = (field: string) => `${uid}-err-${field}`;
   const focusField = (field: string) =>
     formEl?.querySelector<HTMLElement>(`[data-field="${field}"]`);
@@ -174,37 +174,7 @@
   .dialog {
     width: min(560px, calc(100vw - 32px));
   }
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    margin-bottom: 8px;
-  }
   textarea {
-    resize: vertical;
     padding: var(--space-2) var(--space-3);
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    color: var(--fg);
-  }
-  textarea[aria-invalid="true"] {
-    border-color: var(--danger);
-  }
-  .hint {
-    margin: 0;
-    color: var(--fg-muted);
-    font-size: 12px;
-  }
-  .error {
-    margin: 0;
-    color: var(--danger);
-    font-size: 12px;
-  }
-  .actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-    margin-top: var(--space-4);
   }
 </style>

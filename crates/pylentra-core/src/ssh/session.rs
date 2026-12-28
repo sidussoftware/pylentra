@@ -215,25 +215,19 @@ impl SessionManager {
     /// Starts a forward on a ready session and returns its id. The outcome, failure included,
     /// is also reported as a `Forward` event; a failed forward never closes the session.
     pub async fn forward_start(&self, id: SessionId, rule: ForwardRule) -> Result<u32, CoreError> {
-        let (reply, answer) = oneshot::channel();
-        self.send(id, Command::ForwardStart(rule, reply)).await?;
-        // No answer: the session ended first.
-        answer.await.map_err(|_| not_found(id))?
+        self.request(id, |reply| Command::ForwardStart(rule, reply))
+            .await
     }
 
     pub async fn forward_stop(&self, id: SessionId, forward_id: u32) -> Result<(), CoreError> {
-        let (reply, answer) = oneshot::channel();
-        self.send(id, Command::ForwardStop(forward_id, reply))
-            .await?;
-        answer.await.map_err(|_| not_found(id))?
+        self.request(id, |reply| Command::ForwardStop(forward_id, reply))
+            .await
     }
 
     /// Lists `dir` on a ready session (empty: the home), opening its SFTP channel on first use.
     pub async fn sftp_list(&self, id: SessionId, dir: String) -> Result<Listing, CoreError> {
-        let (reply, answer) = oneshot::channel();
-        self.send(id, Command::Sftp(SftpCmd::List { dir, reply }))
-            .await?;
-        answer.await.map_err(|_| not_found(id))?
+        self.request(id, |reply| Command::Sftp(SftpCmd::List { dir, reply }))
+            .await
     }
 
     /// Queues a download of remote `items` (absolute paths) into `local_dir` and returns its
@@ -244,14 +238,14 @@ impl SessionManager {
         items: Vec<String>,
         local_dir: PathBuf,
     ) -> Result<u32, CoreError> {
-        let (reply, answer) = oneshot::channel();
-        let cmd = SftpCmd::Download {
-            items,
-            local_dir,
-            reply,
-        };
-        self.send(id, Command::Sftp(cmd)).await?;
-        answer.await.map_err(|_| not_found(id))?
+        self.request(id, |reply| {
+            Command::Sftp(SftpCmd::Download {
+                items,
+                local_dir,
+                reply,
+            })
+        })
+        .await
     }
 
     /// Queues an upload of local `items` into `remote_dir` (absolute) and returns its transfer
@@ -262,22 +256,22 @@ impl SessionManager {
         items: Vec<PathBuf>,
         remote_dir: String,
     ) -> Result<u32, CoreError> {
-        let (reply, answer) = oneshot::channel();
-        let cmd = SftpCmd::Upload {
-            items,
-            remote_dir,
-            reply,
-        };
-        self.send(id, Command::Sftp(cmd)).await?;
-        answer.await.map_err(|_| not_found(id))?
+        self.request(id, |reply| {
+            Command::Sftp(SftpCmd::Upload {
+                items,
+                remote_dir,
+                reply,
+            })
+        })
+        .await
     }
 
     /// Drops a queued transfer or stops the running one; `NotFound` once it has ended.
     pub async fn sftp_cancel(&self, id: SessionId, transfer_id: u32) -> Result<(), CoreError> {
-        let (reply, answer) = oneshot::channel();
-        let cmd = SftpCmd::Cancel { transfer_id, reply };
-        self.send(id, Command::Sftp(cmd)).await?;
-        answer.await.map_err(|_| not_found(id))?
+        self.request(id, |reply| {
+            Command::Sftp(SftpCmd::Cancel { transfer_id, reply })
+        })
+        .await
     }
 
     /// Test hook: scans remote `items` through the session's SFTP channel.
@@ -287,14 +281,26 @@ impl SessionManager {
         id: SessionId,
         items: Vec<String>,
     ) -> Result<super::sftp::scan::Plan, CoreError> {
-        let (reply, answer) = oneshot::channel();
-        self.send(id, Command::Sftp(SftpCmd::Scan { items, reply }))
-            .await?;
-        answer.await.map_err(|_| not_found(id))?
+        self.request(id, |reply| Command::Sftp(SftpCmd::Scan { items, reply }))
+            .await
     }
 
+    /// Test hook: how many prompts wait for an answer.
+    #[cfg(feature = "test-util")]
     pub fn pending_prompts(&self) -> usize {
-        self.broker.len()
+        self.broker.pending()
+    }
+
+    /// Sends the command `cmd` builds around a reply channel and waits for the reply.
+    async fn request<T>(
+        &self,
+        id: SessionId,
+        cmd: impl FnOnce(oneshot::Sender<Result<T, CoreError>>) -> Command,
+    ) -> Result<T, CoreError> {
+        let (reply, answer) = oneshot::channel();
+        self.send(id, cmd(reply)).await?;
+        // No answer: the session ended first.
+        answer.await.map_err(|_| not_found(id))?
     }
 
     async fn send(&self, id: SessionId, cmd: Command) -> Result<(), CoreError> {
@@ -386,6 +392,7 @@ async fn drive(
     ctx.sink.event(SessionEvent::Status {
         stage: Stage::Connecting,
     });
+    let not_ready = || CoreError::Ssh("session is not ready".into());
     let mut new_size = None;
     // A block, so `setup` lets go of `forwards` before the I/O loop takes it.
     let (chain, channel) = {
@@ -404,12 +411,12 @@ async fn drive(
                     // Nothing to type into yet.
                     Some(Command::Write(_)) => {}
                     Some(Command::ForwardStart(_, reply)) => {
-                        let _ = reply.send(Err(CoreError::Ssh("session is not ready".into())));
+                        let _ = reply.send(Err(not_ready()));
                     }
                     Some(Command::ForwardStop(_, reply)) => {
-                        let _ = reply.send(Err(CoreError::Ssh("session is not ready".into())));
+                        let _ = reply.send(Err(not_ready()));
                     }
-                    Some(Command::Sftp(cmd)) => cmd.fail(CoreError::Ssh("session is not ready".into())),
+                    Some(Command::Sftp(cmd)) => cmd.fail(not_ready()),
                 },
             }
         }

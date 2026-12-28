@@ -26,6 +26,7 @@
   import { t } from "./lib/i18n";
   import { exportLibrary, pickImport } from "./lib/libraryTransfer";
   import { count, rects, type Dir } from "./lib/layout";
+  import { isMenuKey } from "./lib/menu";
   import type { PaneState } from "./lib/sessionReducer";
   import { isReadOnly, library, refresh } from "./lib/stores/library.svelte";
   import { loadSnippets } from "./lib/stores/snippets.svelte";
@@ -120,7 +121,7 @@
   };
 
   function edit(connectionId: string) {
-    const connection = library.connections.find((c) => c.id === connectionId);
+    const connection = connOf(connectionId);
     if (connection) editing = { connection };
   }
 
@@ -263,11 +264,7 @@
                     };
                   }}
                   onkeydown={(e) => {
-                    if (
-                      e.key !== "ContextMenu" &&
-                      !(e.shiftKey && e.key === "F10")
-                    )
-                      return;
+                    if (!isMenuKey(e)) return;
                     e.preventDefault();
                     const r = e.currentTarget.getBoundingClientRect();
                     tabMenu = {

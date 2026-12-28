@@ -174,7 +174,7 @@ pub enum ConflictChoice {
 pub enum PromptAnswer {
     HostKey { accept: bool },
     Secret { value: String, save: bool },
-    KeyboardInteractive { responses: Vec<String>, save: bool },
+    KeyboardInteractive { responses: Vec<String> },
     Conflict { choice: ConflictChoice, all: bool },
     Cancel,
 }
@@ -189,10 +189,9 @@ impl fmt::Debug for PromptAnswer {
                 .field("value", &"<redacted>")
                 .field("save", save)
                 .finish(),
-            Self::KeyboardInteractive { save, .. } => f
+            Self::KeyboardInteractive { .. } => f
                 .debug_struct("KeyboardInteractive")
                 .field("responses", &"<redacted>")
-                .field("save", save)
                 .finish(),
             Self::Conflict { choice, all } => f
                 .debug_struct("Conflict")

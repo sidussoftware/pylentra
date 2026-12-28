@@ -36,11 +36,6 @@
     justify-content: space-between;
     gap: var(--space-4);
   }
-  .hint {
-    margin: 0;
-    color: var(--fg-muted);
-    font-size: 12px;
-  }
   [role="switch"] {
     flex: none;
   }

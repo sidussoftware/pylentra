@@ -96,17 +96,7 @@ impl KnownHosts {
                 fingerprint: fingerprint(key),
             });
         }
-        let mut recorded: Vec<(KeySource, PublicKey)> =
-            known_host_keys_path(host, port, &self.pylentra)
-                .map_err(ssh_err)?
-                .into_iter()
-                .map(|(_, k)| (KeySource::Pylentra, k))
-                .collect();
-        for (source, path) in &self.read_only {
-            for k in recorded_keys(source, path, host, port)? {
-                recorded.push((source.clone(), k));
-            }
-        }
+        let recorded = self.recorded(host, port)?;
         // As OpenSSH: any line recording the key makes it known, whatever else matches.
         if recorded.iter().any(|(_, k)| k == key) {
             return Ok(HostKeyStatus::Known);
@@ -131,71 +121,78 @@ impl KnownHosts {
         }
     }
 
-    /// The first file with an `@revoked` line for `host:port` recording `key`; patterns
-    /// and hashed names count in every file, Pylentra's own included.
+    /// Every key any file records for `host:port`, Pylentra's own first.
+    fn recorded(&self, host: &str, port: u16) -> Result<Vec<(KeySource, PublicKey)>, CoreError> {
+        let mut recorded: Vec<_> = known_host_keys_path(host, port, &self.pylentra)
+            .map_err(ssh_err)?
+            .into_iter()
+            .map(|(_, k)| (KeySource::Pylentra, k))
+            .collect();
+        for (source, path) in &self.read_only {
+            let keys = recorded_keys(source, path, host, port)?;
+            recorded.extend(keys.into_iter().map(|k| (source.clone(), k)));
+        }
+        Ok(recorded)
+    }
+
+    /// The first file with a `marker` line for `host:port` whose base64 key passes `key`;
+    /// patterns and hashed names count in every file, Pylentra's own included.
+    fn marked(
+        &self,
+        marker: Marker,
+        host: &str,
+        port: u16,
+        key: impl Fn(&str) -> bool,
+    ) -> Result<Option<KeySource>, CoreError> {
+        let host_port = host_port(host, port);
+        let own = (&KeySource::Pylentra, &self.pylentra);
+        for (source, path) in std::iter::once(own).chain(self.read_only.iter().map(|(s, p)| (s, p)))
+        {
+            let Some(text) = read_text(source, path)? else {
+                continue;
+            };
+            if key_lines(&text).any(|(_, m, hosts, _, b64)| {
+                m == marker && host_field_matches(&host_port, hosts) && key(b64)
+            }) {
+                return Ok(Some(source.clone()));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The first file with an `@revoked` line for `host:port` recording `key`.
     fn revoked_by(
         &self,
         host: &str,
         port: u16,
         key: &PublicKey,
     ) -> Result<Option<KeySource>, CoreError> {
-        let host_port = host_port(host, port);
-        let own = (KeySource::Pylentra, &self.pylentra);
-        for (source, path) in
-            std::iter::once(own).chain(self.read_only.iter().map(|(s, p)| (s.clone(), p)))
-        {
-            let Some(text) = read_text(&source, path)? else {
-                continue;
-            };
-            let hit = key_lines(&text).any(|(_, marker, hosts, _, b64)| {
-                marker == Marker::Revoked
-                    && host_field_matches(&host_port, hosts)
-                    && match parse_public_key_base64(b64) {
-                        Ok(k) => k == *key,
-                        Err(e) => {
-                            log::warn!("ignoring unusable @revoked entry: {e}");
-                            false
-                        }
-                    }
-            });
-            if hit {
-                return Ok(Some(source));
-            }
-        }
-        Ok(None)
+        self.marked(
+            Marker::Revoked,
+            host,
+            port,
+            |b64| match parse_public_key_base64(b64) {
+                Ok(k) => k == *key,
+                Err(e) => {
+                    log::warn!("ignoring unusable @revoked entry: {e}");
+                    false
+                }
+            },
+        )
     }
 
     /// Whether any file has a `@cert-authority` line covering `host:port`. The key is not
     /// parsed: the line only matters as a warning, since Pylentra ignores certificates.
     pub fn cert_authority(&self, host: &str, port: u16) -> Result<bool, CoreError> {
-        let host_port = host_port(host, port);
-        let own = (KeySource::Pylentra, &self.pylentra);
-        for (source, path) in
-            std::iter::once(own).chain(self.read_only.iter().map(|(s, p)| (s.clone(), p)))
-        {
-            let Some(text) = read_text(&source, path)? else {
-                continue;
-            };
-            if key_lines(&text).any(|(_, marker, hosts, _, _)| {
-                marker == Marker::CertAuthority && host_field_matches(&host_port, hosts)
-            }) {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        Ok(self
+            .marked(Marker::CertAuthority, host, port, |_| true)?
+            .is_some())
     }
 
     /// Algorithms of every key any file records for `host:port`, to put first in negotiation.
     pub fn algorithms(&self, host: &str, port: u16) -> Result<Vec<Algorithm>, CoreError> {
-        let mut keys: Vec<PublicKey> = known_host_keys_path(host, port, &self.pylentra)
-            .map_err(ssh_err)?
-            .into_iter()
-            .map(|(_, k)| k)
-            .collect();
-        for (source, path) in &self.read_only {
-            keys.extend(recorded_keys(source, path, host, port)?);
-        }
-        Ok(keys.iter().map(PublicKey::algorithm).collect())
+        let recorded = self.recorded(host, port)?;
+        Ok(recorded.iter().map(|(_, k)| k.algorithm()).collect())
     }
 
     /// Records the key in the Pylentra file only.

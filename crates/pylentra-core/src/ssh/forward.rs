@@ -8,8 +8,8 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use russh::ChannelOpenFailure;
-use russh::client::Handle;
+use russh::client::{Handle, Msg};
+use russh::{Channel, ChannelOpenFailure};
 use tokio::io::copy_bidirectional;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
@@ -282,8 +282,7 @@ async fn start_local(
             timeout,
             tcp,
             peer,
-            dest_host.clone(),
-            dest_port,
+            (dest_host.clone(), dest_port),
         )
     })
     .await
@@ -302,64 +301,53 @@ async fn start_dynamic(
     .await
 }
 
+/// A channel to `dest`, or `None` (logged) when the server refuses or does not answer.
+async fn open_direct(
+    target: &Target,
+    timeout: Duration,
+    peer: SocketAddr,
+    (host, port): (String, u16),
+) -> Option<Channel<Msg>> {
+    // shortcut: a confirmation arriving after our timeout leaves a half-open channel until
+    // the server closes it; upgrade if servers are seen to leave them.
+    let open = target.channel_open_direct_tcpip(
+        host,
+        port.into(),
+        peer.ip().to_string(),
+        peer.port().into(),
+    );
+    match tokio::time::timeout(timeout, open).await {
+        Ok(Ok(channel)) => return Some(channel),
+        Ok(Err(e)) => log::debug!("direct-tcpip open failed: {e}"),
+        Err(_) => log::debug!("direct-tcpip open timed out"),
+    }
+    None
+}
+
 async fn relay_local(
     target: Target,
     timeout: Duration,
     mut tcp: TcpStream,
     peer: SocketAddr,
-    dest_host: String,
-    dest_port: u16,
+    dest: (String, u16),
 ) {
-    // shortcut: a confirmation arriving after our timeout leaves a half-open channel until
-    // the server closes it; upgrade if servers are seen to leave them.
-    let opened = tokio::time::timeout(
-        timeout,
-        target.channel_open_direct_tcpip(
-            dest_host,
-            dest_port.into(),
-            peer.ip().to_string(),
-            peer.port().into(),
-        ),
-    )
-    .await;
-    match opened {
-        Ok(Ok(channel)) => {
-            let _ = copy_bidirectional(&mut channel.into_stream(), &mut tcp).await;
-        }
-        // `tcp` drops: the client sees the connection closed.
-        Ok(Err(e)) => log::debug!("direct-tcpip open failed: {e}"),
-        Err(_) => log::debug!("direct-tcpip open timed out"),
+    // Without a channel `tcp` drops: the client sees the connection closed.
+    if let Some(channel) = open_direct(&target, timeout, peer, dest).await {
+        let _ = copy_bidirectional(&mut channel.into_stream(), &mut tcp).await;
     }
 }
 
 async fn relay_dynamic(target: Target, timeout: Duration, mut tcp: TcpStream, peer: SocketAddr) {
-    let (host, port) = match socks::handshake(&mut tcp, HANDSHAKE_TIMEOUT).await {
+    let dest = match socks::handshake(&mut tcp, HANDSHAKE_TIMEOUT).await {
         Ok(dest) => dest,
         Err(e) => return log::debug!("socks handshake failed: {e}"),
     };
-    let opened = tokio::time::timeout(
-        timeout,
-        target.channel_open_direct_tcpip(
-            host,
-            port.into(),
-            peer.ip().to_string(),
-            peer.port().into(),
-        ),
-    )
-    .await;
-    match opened {
-        Ok(Ok(channel)) => {
-            if socks::reply(&mut tcp, 0x00).await.is_ok() {
-                let _ = copy_bidirectional(&mut channel.into_stream(), &mut tcp).await;
-            }
-        }
-        failed => {
-            match failed {
-                Ok(Err(e)) => log::debug!("direct-tcpip open failed: {e}"),
-                _ => log::debug!("direct-tcpip open timed out"),
-            }
-            let _ = socks::reply(&mut tcp, 0x04).await;
-        }
+    let Some(channel) = open_direct(&target, timeout, peer, dest).await else {
+        let _ = socks::reply(&mut tcp, 0x04).await;
+        return;
+    };
+    if socks::reply(&mut tcp, 0x00).await.is_ok() {
+        let _ = copy_bidirectional(&mut channel.into_stream(), &mut tcp).await;
     }
 }
 
