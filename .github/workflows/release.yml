@@ -157,8 +157,11 @@ jobs:
             fi
             echo "Reusing draft release $id"
           else
+            # `releases/latest`, which installed apps read, skips pre-releases.
+            prerelease=false
+            if [[ "$TAG" == *-* ]]; then prerelease=true; fi
             id=$(gh api "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$TAG" -f name="Pylentra $TAG" \
-              -F body=@"$RUNNER_TEMP/notes.md" -F draft=true -F prerelease=false --jq .id)
+              -F body=@"$RUNNER_TEMP/notes.md" -F draft=true -F prerelease="$prerelease" --jq .id)
             echo "Created draft release $id"
           fi
           echo "id=$id" >> "$GITHUB_OUTPUT"

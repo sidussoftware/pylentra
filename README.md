@@ -25,7 +25,7 @@ in English and Italian.
 ## Install
 
 Download the latest build from the
-[Releases page](https://github.com/LuuckA21/pylentra/releases/latest) and
+[Releases page](https://github.com/sidussoftware/pylentra/releases/latest) and
 check it against `SHA256SUMS.txt` (`sha256sum -c SHA256SUMS.txt`).
 
 - **Linux, AppImage:** `chmod +x Pylentra_*.AppImage && ./Pylentra_*.AppImage`
@@ -210,6 +210,8 @@ sees a version without a tag and:
 - verifies every signature, then attaches `latest.json` and `SHA256SUMS.txt`.
 
 Check the draft and publish it. Installed apps only see published releases.
+A version with a suffix (`1.0.0-rc.1`) becomes a GitHub pre-release: leave
+that box ticked when publishing, and installed apps are not offered it.
 The workflow can also be run by hand on `main` (Actions → Release → Run
 workflow) for a version without a tag. If a run fails, use **Re-run failed
 jobs**: a fresh run sees the tag the first one created and stops.

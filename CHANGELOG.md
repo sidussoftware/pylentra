@@ -4,6 +4,19 @@ All notable changes to Pylentra are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.0-rc.1] - 2026-12-29
+
+Release candidate for 1.0.0, to try before the final version. It is not offered as an automatic update: download and install it by hand. Once installed, it offers 1.0.0 when that is out. Nothing saved changes format: going back to 0.11.0 loses nothing.
+
+### Changed
+
+- Large folders show sooner in the file panel.
+- Updates are now read from the project's new address, `github.com/sidussoftware/pylentra`. Older versions keep receiving them through GitHub's redirect.
+
+### Security
+
+- Linux: `zbus` updated for RUSTSEC-2026-0724, which let another program on the same computer cut Pylentra off from the system keychain.
+
 ## [0.11.0] - 2026-12-23
 
 From this version on, saved files stay compatible (issue #33). The format of connections, snippets and exports changes, so going back to 0.10 or older becomes read-only: those versions do not change your connections or snippets, show an empty library if a file holds a type they do not know, refuse exports from this version, and may reset settings they do not know; if they cannot read the settings file at all, they reset every setting and keep the old file aside.
@@ -323,7 +336,7 @@ removes the notes of every connection. Snippets stay in `snippets.toml`, which
 The first published 0.2 release: 0.2.0 was never released. Everything new in
 0.2 (quick connect, import from `~/.ssh/config`, colors and icons, settings by
 category, the new look) is listed under
-[0.2.0](https://github.com/LuuckA21/pylentra/blob/main/CHANGELOG.md#020---2026-10-24).
+[0.2.0](https://github.com/sidussoftware/pylentra/blob/main/CHANGELOG.md#020---2026-10-24).
 
 ### Fixed
 
