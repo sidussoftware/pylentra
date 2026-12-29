@@ -427,6 +427,25 @@ devtools).
 5. Offline start: no banner and no error shown.
 6. Download the assets and verify them with `sha256sum -c SHA256SUMS.txt`.
 
+## Release candidate (`-rc` versions)
+
+1. In the draft, "Set as a pre-release" is ticked. After publishing,
+   `https://github.com/sidussoftware/pylentra/releases/latest` still opens the
+   previous stable version.
+2. The previous stable version, "Check now": "up to date", the candidate is not
+   offered. So the update from it can only be tried with the final version.
+3. Install the candidate by hand over the previous version, on Linux (AppImage
+   and `.deb`) and on Windows: connections, snippets, settings and saved
+   passwords are still there.
+4. In the candidate, "Check now": "up to date", no error (it reads the new
+   address).
+5. Use it every day for two weeks. Only fixes go in; if one is needed, release
+   the next `-rc`, which is installed by hand as well.
+6. When the final version is out, the candidate offers it. `.deb`: the package
+   system sees `1.0.0-rc.1` as newer than `1.0.0`; "Install and restart" works
+   all the same, and `sudo apt install ./Pylentra_*_amd64.deb` asks to confirm a
+   downgrade.
+
 ## After publishing
 
 1. Add the released version's files to the compatibility tests, after fetching

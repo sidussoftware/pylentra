@@ -3753,7 +3753,7 @@ dependencies = [
 
 [[package]]
 name = "pylentra"
-version = "0.11.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "log",
  "pylentra-core",
@@ -3774,7 +3774,7 @@ dependencies = [
 
 [[package]]
 name = "pylentra-core"
-version = "0.11.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "data-encoding",
  "futures-util",
